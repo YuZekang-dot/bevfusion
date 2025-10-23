@@ -1,0 +1,306 @@
+# KITTI-Radar: camera + radar with CenterHead and LSS-FPN
+
+# base common settings
+seed: 0
+cudnn_benchmark: true
+
+work_dir: ./work_dirs/kitti_radar/centerhead_lssfpn_camera_radar
+
+# dataset
+dataset_type: KittiRadarDataset
+dataset_root: ./data/kitti_radar
+info_prefix: kitti_radar
+classes: [Car, Truck, Cyclist]
+
+# geometry and image
+image_size: [480, 640]
+point_cloud_range: [-30.0, -30.0, -3.0, 30.0, 30.0, 3.0]
+radar_voxel_size: [0.6, 0.6, 8.0]
+voxel_size: [0.3, 0.3, 0.2]
+
+# training
+train: true
+max_epochs: 200
+early_stop_patience: 8
+save_best: true
+
+# pipelines
+train_pipeline:
+  - type: LoadMultiViewImageFromFiles
+    to_float32: true
+  - type: LoadPointsFromFile
+    coord_type: LIDAR
+    load_dim: 8
+    use_dim: [0,1,2,3,4,5,6,7]
+  - type: LoadAnnotations3D
+    with_bbox_3d: true
+    with_label_3d: true
+  - type: LoadRadarFromLidarBin
+    load_dim: 8
+    use_dim: [0,1,2,3,4,5,6,7]
+  - type: RadarFeatureEngineering
+    d_index: 3
+    p_index: 4
+    r_index: 5
+    a_index: 6
+    e_index: 7
+    d_max: 30.0
+    p_min: 0.0
+    p_max: 50.0
+    r_div: 25.0
+  - type: RadarFeatureEngineering
+    d_index: 3
+    p_index: 4
+    r_index: 5
+    a_index: 6
+    e_index: 7
+    d_max: 30.0
+    p_min: 0.0
+    p_max: 50.0
+    r_div: 25.0
+  - type: ImageAug3D
+    final_dim: ${image_size}
+    resize_lim: [1.0, 1.0]
+    bot_pct_lim: [0.0, 0.0]
+    rot_lim: [0.0, 0.0]
+    rand_flip: true
+    is_train: true
+  - type: GlobalRotScaleTrans
+    resize_lim: [1.0, 1.0]
+    rot_lim: [-0.785398, 0.785398]
+    trans_lim: 0.5
+    is_train: true
+  - type: PointsRangeFilter
+    point_cloud_range: ${point_cloud_range}
+  - type: ObjectRangeFilter
+    point_cloud_range: ${point_cloud_range}
+  - type: ObjectNameFilter
+    classes: ${classes}
+  - type: ImageNormalize
+    mean: [0.485, 0.456, 0.406]
+    std: [0.229, 0.224, 0.225]
+  - type: DefaultFormatBundle3D
+    classes: ${classes}
+  - type: Collect3D
+    keys: [img, points, radar, gt_bboxes_3d, gt_labels_3d]
+    meta_keys: [camera_intrinsics, camera2ego, lidar2ego, lidar2camera, camera2lidar, lidar2image, img_aug_matrix, lidar_aug_matrix]
+
+test_pipeline:
+  - type: LoadMultiViewImageFromFiles
+    to_float32: true
+  - type: LoadPointsFromFile
+    coord_type: LIDAR
+    load_dim: 8
+    use_dim: [0,1,2,3,4,5,6,7]
+  - type: LoadRadarFromLidarBin
+    load_dim: 8
+    use_dim: [0,1,2,3,4,5,6,7]
+  - type: ImageAug3D
+    final_dim: ${image_size}
+    resize_lim: [1.0, 1.0]
+    bot_pct_lim: [0.0, 0.0]
+    rot_lim: [0.0, 0.0]
+    rand_flip: false
+    is_train: false
+  - type: GlobalRotScaleTrans
+    resize_lim: [1.0, 1.0]
+    rot_lim: [0.0, 0.0]
+    trans_lim: 0.0
+    is_train: false
+  - type: ImageNormalize
+    mean: [0.485, 0.456, 0.406]
+    std: [0.229, 0.224, 0.225]
+  - type: DefaultFormatBundle3D
+    classes: ${classes}
+  - type: Collect3D
+    keys: [img, points, radar]
+    meta_keys: [camera_intrinsics, camera2ego, lidar2ego, lidar2camera, camera2lidar, lidar2image, img_aug_matrix, lidar_aug_matrix]
+
+# data
+data:
+  samples_per_gpu: 2
+  workers_per_gpu: 4
+
+  train:
+    type: ${dataset_type}
+    dataset_root: ${dataset_root}
+    ann_file: ${dataset_root + "/" + info_prefix + "_infos_train.pkl"}
+    pipeline: ${train_pipeline}
+    classes: ${classes}
+    modality:
+      use_camera: true
+      use_lidar: false
+      use_radar: true
+
+  val:
+    type: ${dataset_type}
+    dataset_root: ${dataset_root}
+    ann_file: ${dataset_root + "/" + info_prefix + "_infos_val.pkl"}
+    pipeline: ${test_pipeline}
+    classes: ${classes}
+    modality:
+      use_camera: true
+      use_lidar: false
+      use_radar: true
+
+  test:
+    type: ${dataset_type}
+    dataset_root: ${dataset_root}
+    ann_file: ${dataset_root + "/" + info_prefix + "_infos_test.pkl"}
+    pipeline: ${test_pipeline}
+    classes: ${classes}
+    modality:
+      use_camera: true
+      use_lidar: false
+      use_radar: true
+
+
+# optimization
+optimizer:
+  type: AdamW
+  lr: 2.0e-4
+  weight_decay: 0.01
+optimizer_config:
+  grad_clip: {max_norm: 35, norm_type: 2}
+
+lr_config:
+  policy: CosineAnnealing
+  min_lr_ratio: 1.0e-3
+
+runner:
+  type: EpochBasedRunner
+  max_epochs: ${max_epochs}
+
+log_config:
+  interval: 50
+  hooks:
+    - {type: TextLoggerHook}
+
+evaluation:
+  interval: 1
+  metric: custom_kitti_radar
+  save_best: mAP_3D@0.5
+
+checkpoint_config:
+  interval: 1
+  max_keep_ckpts: 50
+  save_last: true
+
+# model
+model:
+  type: BEVFusion
+  encoders:
+    camera:
+      backbone:
+        type: ResNet
+        depth: 50
+        out_indices: [1, 2, 3]
+      neck:
+        type: GeneralizedLSSFPN
+        in_channels: [512, 1024, 2048]
+        out_channels: 256
+        start_level: 0
+        num_outs: 3
+        norm_cfg: {type: BN2d, requires_grad: true}
+        act_cfg: {type: ReLU, inplace: true}
+        upsample_cfg: {mode: bilinear, align_corners: false}
+      vtransform:
+        type: LSSTransform
+        in_channels: 256
+        out_channels: 80
+        image_size: ${image_size}
+        feature_size: ${[image_size[0] // 8, image_size[1] // 8]}
+  xbound: [-25.0, 25.0, 0.6]
+  ybound: [-25.0, 25.0, 0.6]
+        zbound: [-5.0, 5.0, 10.0]
+  dbound: [1.0, 30.0, 0.5]
+        downsample: 1
+    lidar: null
+    radar:
+      voxelize_reduce: false
+      voxelize:
+        max_num_points: 20
+        point_cloud_range: ${point_cloud_range}
+        voxel_size: ${radar_voxel_size}
+        max_voxels: [30000, 60000]
+      backbone:
+        type: RadarEncoder
+        pts_voxel_encoder:
+          type: RadarFeatureNet
+          in_channels: 10
+          feat_channels: [128, 128, 128, 64]
+          with_distance: false
+          point_cloud_range: ${point_cloud_range}
+          voxel_size: ${radar_voxel_size}
+          norm_cfg: {type: BN1d, eps: 1.0e-3, momentum: 0.01}
+        pts_middle_encoder:
+          type: PointPillarsScatter
+          in_channels: 64
+          output_shape: [100, 100]
+        pts_bev_encoder: null
+  fuser:
+    type: ConvFuser
+    in_channels: [80, 64]
+    out_channels: 256
+  heads:
+    object:
+      type: CenterHead
+      in_channels: 512
+      train_cfg:
+        grid_size: [200, 200, 1]
+        voxel_size: ${voxel_size}
+        out_size_factor: 2
+        code_weights: [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.2, 0.2]
+        max_objs: 500
+        dense_reg: 1
+        gaussian_overlap: 0.1
+        min_radius: 2
+        point_cloud_range: ${point_cloud_range}
+      test_cfg:
+        grid_size: [200, 200, 1]
+  nms_type: rotate
+  nms_thr: 0.3
+  pre_max_size: 2000
+        post_max_size: 500
+        score_threshold: 0.1
+  min_radius: [4.0, 6.0, 2.0]
+  post_center_limit_range: [-25, -25, -10, 25, 25, 10]
+      tasks:
+        - ${classes}
+      common_heads:
+        reg: [2, 2]
+        height: [1, 2]
+        dim: [3, 2]
+        rot: [2, 2]
+        vel: [2, 2]
+      bbox_coder:
+        type: CenterPointBBoxCoder
+        pc_range: ${point_cloud_range}
+  post_center_range: [-25, -25, -10, 25, 25, 10]
+        max_num: 500
+        score_threshold: 0.1
+        out_size_factor: 2
+        voxel_size: ${voxel_size}
+        code_size: 9
+  decoder:
+    backbone:
+      type: SECOND
+      in_channels: 256
+      out_channels: [128, 256]
+      layer_nums: [5, 5]
+      layer_strides: [1, 2]
+      norm_cfg: {type: BN, eps: 1.0e-3, momentum: 0.01}
+      conv_cfg: {type: Conv2d, bias: false}
+    neck:
+      type: SECONDFPN
+      in_channels: [128, 256]
+      out_channels: [256, 256]
+      upsample_strides: [1, 2]
+      norm_cfg: {type: BN, eps: 1.0e-3, momentum: 0.01}
+      upsample_cfg: {type: deconv, bias: false}
+      use_conv_for_no_stride: true
+
+custom_hooks:
+  - type: EarlyStoppingHook
+    metric_keys: ["mAP_3D@0.5"]
+    patience: ${early_stop_patience}

@@ -1,0 +1,345 @@
+seed: 0
+cudnn_benchmark: true
+
+work_dir: ./work_dirs/kitti_radar/transfusion_sec_camlidar
+
+dataset_type: KittiRadarDataset
+dataset_root: ./data/kitti_radar
+info_prefix: kitti_radar
+
+classes: [Car, Truck, Cyclist]
+
+img_size: [480, 640]
+point_cloud_range: [-30.0, -30.0, -3.0, 30.0, 30.0, 3.0]
+voxel_size: [0.3, 0.3, 0.2]
+
+train: true
+max_epochs: 200
+early_stop_patience: 8
+save_best: true
+
+data:
+  samples_per_gpu: 2
+  workers_per_gpu: 4
+  train:
+    type: ${dataset_type}
+    dataset_root: ${dataset_root}
+    ann_file: ${dataset_root + "/" + info_prefix + "_infos_train.pkl"}
+    modality:
+      use_camera: true
+      use_lidar: true
+      use_radar: false
+    pipeline:
+      - type: LoadMultiViewImageFromFiles
+        to_float32: true
+      - type: LoadPointsFromFile
+        coord_type: LIDAR
+        load_dim: 8
+        use_dim: [0,1,2,3,4,5,6,7]
+      - type: LoadAnnotations3D
+        with_bbox_3d: true
+        with_label_3d: true
+      - type: ObjectPaste
+        db_sampler:
+          dataset_root: ${dataset_root}
+          info_path: ${dataset_root + "/" + info_prefix + "_dbinfos_train.pkl"}
+          rate: 1.0
+          prepare:
+            filter_by_difficulty: [-1]
+            filter_by_min_points:
+              Car: 3
+              Truck: 3
+              Cyclist: 1
+          classes: ${classes}
+          sample_groups:
+            Car: 6
+            Truck: 10
+            Cyclist: 8
+          points_loader:
+            type: LoadPointsFromFile
+            coord_type: LIDAR
+            load_dim: 8
+            use_dim: [0,1,2,3,4,5,6,7]
+      - type: ImageAug3D
+        final_dim: ${img_size}
+        resize_lim: [1.0, 1.0]
+        bot_pct_lim: [0.0, 0.0]
+        rot_lim: [0.0, 0.0]
+        rand_flip: true
+        is_train: true
+      - type: GlobalRotScaleTrans
+        resize_lim: [1.0, 1.0]
+        rot_lim: [-0.785398, 0.785398]
+        trans_lim: 0.5
+        is_train: true
+      - type: PointsRangeFilter
+        point_cloud_range: ${point_cloud_range}
+      - type: ObjectRangeFilter
+        point_cloud_range: ${point_cloud_range}
+      - type: ObjectNameFilter
+        classes: ${classes}
+      - type: ImageNormalize
+        mean: [0.485, 0.456, 0.406]
+        std: [0.229, 0.224, 0.225]
+      - type: DefaultFormatBundle3D
+        classes: ${classes}
+      - type: Collect3D
+        keys: [points, img, gt_bboxes_3d, gt_labels_3d]
+        meta_keys: [camera_intrinsics, camera2ego, lidar2ego, lidar2camera, lidar2image, camera2lidar, img_aug_matrix, lidar_aug_matrix]
+  val:
+    type: ${dataset_type}
+    dataset_root: ${dataset_root}
+    ann_file: ${dataset_root + "/" + info_prefix + "_infos_val.pkl"}
+    modality:
+      use_camera: true
+      use_lidar: true
+      use_radar: false
+    pipeline:
+      - type: LoadMultiViewImageFromFiles
+        to_float32: true
+      - type: LoadPointsFromFile
+        coord_type: LIDAR
+        load_dim: 8
+        use_dim: [0,1,2,3,4,5,6,7]
+      - type: LoadAnnotations3D
+        with_bbox_3d: true
+        with_label_3d: true
+      - type: ImageAug3D
+        final_dim: ${img_size}
+        resize_lim: [1.0, 1.0]
+        bot_pct_lim: [0.0, 0.0]
+        rot_lim: [0.0, 0.0]
+        rand_flip: false
+        is_train: false
+      - type: GlobalRotScaleTrans
+        resize_lim: [1.0, 1.0]
+        rot_lim: [0.0, 0.0]
+        trans_lim: 0.0
+        is_train: false
+      - type: PointsRangeFilter
+        point_cloud_range: ${point_cloud_range}
+      - type: ImageNormalize
+        mean: [0.485, 0.456, 0.406]
+        std: [0.229, 0.224, 0.225]
+      - type: DefaultFormatBundle3D
+        classes: ${classes}
+      - type: Collect3D
+        keys: [points, img]
+        meta_keys: [camera_intrinsics, camera2ego, lidar2ego, lidar2camera, lidar2image, camera2lidar, img_aug_matrix, lidar_aug_matrix]
+  test:
+    type: ${dataset_type}
+    dataset_root: ${dataset_root}
+    ann_file: ${dataset_root + "/" + info_prefix + "_infos_test.pkl"}
+    modality:
+      use_camera: true
+      use_lidar: true
+      use_radar: false
+    pipeline:
+      - type: LoadMultiViewImageFromFiles
+        to_float32: true
+      - type: LoadPointsFromFile
+        coord_type: LIDAR
+        load_dim: 8
+        use_dim: [0,1,2,3,4,5,6,7]
+      - type: ImageAug3D
+        final_dim: ${img_size}
+        resize_lim: [1.0, 1.0]
+        bot_pct_lim: [0.0, 0.0]
+        rot_lim: [0.0, 0.0]
+        rand_flip: false
+        is_train: false
+      - type: GlobalRotScaleTrans
+        resize_lim: [1.0, 1.0]
+        rot_lim: [0.0, 0.0]
+        trans_lim: 0.0
+        is_train: false
+      - type: ImageNormalize
+        mean: [0.485, 0.456, 0.406]
+        std: [0.229, 0.224, 0.225]
+      - type: DefaultFormatBundle3D
+        classes: ${classes}
+      - type: Collect3D
+        keys: [points, img]
+        meta_keys: [camera_intrinsics, camera2ego, lidar2ego, lidar2camera, lidar2image, camera2lidar, img_aug_matrix, lidar_aug_matrix]
+
+  
+
+optimizer:
+  type: AdamW
+  lr: 0.0002
+  betas: [0.9, 0.999]
+  eps: 1.0e-8
+  weight_decay: 0.01
+  paramwise_cfg:
+    norm_decay_mult: 0.0
+    bias_decay_mult: 0.0
+
+optimizer_config:
+  grad_clip:
+    max_norm: 35
+    norm_type: 2
+
+lr_config:
+  policy: CosineAnnealing
+  by_epoch: true
+  warmup: linear
+  warmup_iters: 1500
+  warmup_ratio: 0.001
+  warmup_by_epoch: false
+  min_lr_ratio: 1.0e-3
+
+runner:
+  type: EpochBasedRunner
+  max_epochs: ${max_epochs}
+
+log_config:
+  interval: 50
+  hooks:
+    - {type: TextLoggerHook}
+
+evaluation:
+  interval: 1
+  metric: custom_kitti_radar
+  save_best: mAP_3D@0.5
+
+checkpoint_config:
+  interval: 1
+  max_keep_ckpts: 50
+  save_last: true
+
+model:
+  type: BEVFusion
+  encoders:
+    camera:
+      backbone:
+        type: ResNet
+        depth: 50
+        out_indices: [1, 2, 3]
+      neck:
+        type: GeneralizedLSSFPN
+        in_channels: [512, 1024, 2048]
+        out_channels: 256
+        start_level: 0
+        num_outs: 3
+        norm_cfg:
+          type: BN2d
+          requires_grad: true
+        act_cfg:
+          type: ReLU
+          inplace: true
+        upsample_cfg:
+          mode: bilinear
+          align_corners: false
+      vtransform:
+        type: DepthLSSTransform
+        in_channels: 256
+        out_channels: 80
+        image_size: ${img_size}
+        feature_size: ${[img_size[0] // 8, img_size[1] // 8]}
+        xbound: [-30.0, 30.0, 2.4]
+        ybound: [-30.0, 30.0, 2.4]
+        zbound: [-5.0, 5.0, 10.0]
+        dbound: [1.0, 30.0, 0.5]
+        add_depth_features: false
+        depth_input: scalar
+        downsample: 1
+    lidar:
+      voxelize:
+        max_num_points: 20
+        point_cloud_range: ${point_cloud_range}
+        voxel_size: ${voxel_size}
+        max_voxels: [80000, 100000]
+      backbone:
+        type: SparseEncoder
+        in_channels: 8
+        sparse_shape: [200, 200, 31]
+        output_channels: 128
+        order: [conv, norm, act]
+        encoder_channels: [[16, 16, 32], [32, 32, 64], [64, 64, 128], [128, 128]]
+        encoder_paddings: [[0,0,1], [0,0,1], [0,0,[1,1,0]], [0,0]]
+        block_type: basicblock
+  fuser:
+    type: ConvFuser
+    in_channels: [80, 128]
+    out_channels: 256
+  heads:
+    object:
+      type: CenterHead
+      in_channels: 512
+      # 类别不平衡：对 Truck / Cyclist 提升分类损失权重
+      class_weights: [1.0, 1.5, 1.3]  # [Car, Truck, Cyclist]
+      # 尺寸先验（w,l,h），用于初始化 dim 分支的 bias（log-space）
+      dim_priors:
+        Car: [2.11, 4.75, 1.93]
+        Truck: [3.16, 9.70, 3.15]
+        Cyclist: [0.73, 1.72, 1.53]
+      train_cfg:
+        grid_size: [200, 200, 1]
+        voxel_size: ${voxel_size}
+        out_size_factor: 8
+        code_weights: [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.0, 0.0]
+        max_objs: 500
+        dense_reg: 1
+        gaussian_overlap: 0.3
+        min_radius: 2
+        point_cloud_range: ${point_cloud_range}
+      test_cfg:
+        grid_size: [200, 200, 1]
+        nms_type: rotate
+        nms_thr: 0.3
+        pre_max_size: 2000
+        post_max_size: 500
+        score_threshold: 0.1
+        min_radius: [4.0, 6.0, 2.0]
+        post_center_limit_range: [-25, -25, -10, 25, 25, 10]
+      tasks:
+        - [Car]
+        - [Truck]
+        - [Cyclist]
+      common_heads:
+        reg: [2, 2]
+        height: [1, 2]
+        dim: [3, 2]
+        rot: [2, 2]
+        vel: [2, 2]
+      bbox_coder:
+        type: CenterPointBBoxCoder
+        pc_range: ${point_cloud_range}
+        post_center_range: [-25, -25, -10, 25, 25, 10]
+        max_num: 500
+        score_threshold: 0.1
+        out_size_factor: 8
+        voxel_size: ${voxel_size}
+        code_size: 9
+  decoder:
+    backbone:
+      type: SECOND
+      in_channels: 256
+      out_channels: [128, 256]
+      layer_nums: [5, 5]
+      layer_strides: [1, 1]
+      norm_cfg:
+        type: BN
+        eps: 1.0e-3
+        momentum: 0.01
+      conv_cfg:
+        type: Conv2d
+        bias: false
+    neck:
+      type: SECONDFPN
+      in_channels: [128, 256]
+      out_channels: [256, 256]
+      upsample_strides: [1, 1]
+      norm_cfg:
+        type: BN
+        eps: 1.0e-3
+        momentum: 0.01
+      upsample_cfg:
+        type: deconv
+        bias: false
+      use_conv_for_no_stride: true
+
+custom_hooks:
+  - type: EarlyStoppingHook
+    metric_keys: ["mAP_3D@0.5"]
+    patience: ${early_stop_patience}
